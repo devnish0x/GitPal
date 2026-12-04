@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "LeetCode GitHub Sync",
+  "name": "GitPal",
   "version": "0.1.0",
   "description": "Upload accepted LeetCode Python solutions to your GitHub repository, with your consent.",
   "minimum_chrome_version": "114",
@@ -10,7 +10,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "LeetCode GitHub Sync",
+    "default_title": "GitPal",
     "default_popup": "src/popup/index.html"
   },
   "options_ui": {

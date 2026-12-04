@@ -25,12 +25,18 @@ export interface StoredExtensionSettings {
   includePrivateRepositories: boolean;
 }
 
+export interface ExtensionStorageArea {
+  get(keys: string | string[]): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(keys: string | string[]): Promise<void>;
+}
+
 export class GitHubStorage {
   private pendingQueueLock: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly local: Pick< chrome.storage.StorageArea, "get" | "set" | "remove">,
-    private readonly session: Pick< chrome.storage.StorageArea, "get" | "set" | "remove">,
+    private readonly local: ExtensionStorageArea,
+    private readonly session: ExtensionStorageArea,
   ) {}
 
   async getAuth(): Promise<GitHubAuth | null> {

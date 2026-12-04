@@ -6,10 +6,15 @@ import {
 import { isValidBranchName } from "@/shared/githubValidation";
 import { GitHubClient } from "./client";
 
-const MANAGED_MARKER = "<!-- Managed by LeetCode GitHub Sync -->";
+const MANAGED_MARKER = "<!-- Managed by GitPal -->";
+const LEGACY_MANAGED_MARKER = "<!-- Managed by LeetCode GitHub Sync -->";
 const SOLUTION_HASH_PREFIX = "<!-- solution-sha256: ";
 const IN_PROGRESS_PREFIX = "<!-- sync-in-progress-sha256: ";
 const BASE_HASH_PREFIX = "<!-- sync-base-sha256: ";
+
+function isManagedReadme(content: string): boolean {
+  return content.startsWith(MANAGED_MARKER) || content.startsWith(LEGACY_MANAGED_MARKER);
+}
 
 interface ContentsFile {
   sha: string;
@@ -94,13 +99,13 @@ export class SyncService {
     const existingSolution = await this.getExistingFile(token, `${repoPath}/${solutionPath}`, branch);
 
     const existingReadmeContent = existingReadme ? decodeContent(existingReadme) : "";
-    if (existingSolution && !existingReadmeContent.startsWith(MANAGED_MARKER)) {
+    if (existingSolution && !isManagedReadme(existingReadmeContent)) {
       throw new GitHubServiceError(
         "unmanaged_file",
         "A solution.py already exists at this path and is not marked as managed by this extension. It was not overwritten.",
       );
     }
-    if (existingReadme && !existingReadmeContent.startsWith(MANAGED_MARKER)) {
+    if (existingReadme && !isManagedReadme(existingReadmeContent)) {
       throw new GitHubServiceError(
         "unmanaged_file",
         "A README.md already exists at this path and is not marked as managed by this extension. It was not overwritten.",

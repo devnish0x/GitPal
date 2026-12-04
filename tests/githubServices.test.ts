@@ -151,7 +151,7 @@ describe("GitHub synchronization", () => {
   it("updates managed files with the existing GitHub SHAs", async () => {
     const oldSolution = "old solution\n";
     const oldReadme = [
-      "<!-- Managed by LeetCode GitHub Sync -->",
+      "<!-- Managed by GitPal -->",
       `<!-- solution-sha256: ${await hash(oldSolution)} -->`,
       "# Two Sum",
     ].join("\n");
@@ -185,7 +185,7 @@ describe("GitHub synchronization", () => {
       if (String(input).includes("README.md")) {
         return jsonResponse({
           sha: "readme",
-          content: toBase64("<!-- Managed by LeetCode GitHub Sync -->\n<!-- solution-sha256: " + "0".repeat(64) + " -->"),
+          content: toBase64("<!-- Managed by GitPal -->\n<!-- solution-sha256: " + "0".repeat(64) + " -->"),
           encoding: "base64",
           type: "file",
         });

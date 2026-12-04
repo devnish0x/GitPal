@@ -1,13 +1,13 @@
 import { SubmissionObserver } from "./leetcode/submissionObserver";
 import type { SubmissionSnapshot } from "./leetcode/types";
 
-console.info("[LeetCode GitHub Sync] content script loaded:", location.pathname);
+console.info("[GitPal] content script loaded:", location.pathname);
 
 const observer = new SubmissionObserver({
   document,
   location,
   onAccepted: (submission: SubmissionSnapshot) => {
-    console.info("[LeetCode GitHub Sync] Accepted Python submission:", {
+    console.info("[GitPal] Accepted Python submission:", {
       problem: submission.problem,
       language: submission.language,
       sourceCodeLength: submission.sourceCode.length,
@@ -27,14 +27,14 @@ const observer = new SubmissionObserver({
       },
     }).then((response: { ok?: boolean; error?: { message?: string } }) => {
       if (response?.ok === false) {
-        console.warn("[LeetCode GitHub Sync] Could not queue accepted submission:", response.error?.message);
+        console.warn("[GitPal] Could not queue accepted submission:", response.error?.message);
       }
     }).catch(() => {
-      console.warn("[LeetCode GitHub Sync] Could not communicate with the extension service worker.");
+      console.warn("[GitPal] Could not communicate with the extension service worker.");
     });
   },
   onIgnored: (status) => {
-    console.debug("[LeetCode GitHub Sync] Ignored submission result:", status);
+    console.debug("[GitPal] Ignored submission result:", status);
   },
 });
 

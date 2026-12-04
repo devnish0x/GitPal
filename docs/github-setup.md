@@ -37,7 +37,7 @@ Apps**.
 The Contents API first reads `problems/<slug>/solution.py` and its README. If a
 solution exists, it is updated using the SHA returned by GitHub. An existing file
 is only considered extension-managed if its sibling README starts with the
-`Managed by LeetCode GitHub Sync` marker; otherwise the operation stops rather
+`Managed by GitPal` marker; otherwise the operation stops rather
 than overwriting unrelated content. The README is updated with its own SHA.
 
 GitHub's Contents API updates one file per request, so the solution and README

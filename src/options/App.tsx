@@ -162,7 +162,7 @@ export function App() {
     <main className="min-h-screen bg-slate-50 text-slate-800">
       <div className="mx-auto max-w-xl px-6 py-10">
         <header className="mb-8">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">LeetCode GitHub Sync</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">GitPal</p>
           <h1 className="mt-1 text-2xl font-semibold text-slate-900">{EXTENSION_NAME} Settings</h1>
         </header>
 

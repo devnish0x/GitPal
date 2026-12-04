@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
         lib: {
           entry: r("src/content/index.ts"),
           formats: ["iife" as const],
-          name: "LeetCodeGitHubSyncContent",
+          name: "GitPalContent",
           fileName: () => "content.js",
         },
       },

@@ -33,7 +33,7 @@ export function registerGitHubMessageHandler(): void {
       const serviceError = asServiceError(error);
       if (serviceError.code === "auth_expired") {
         await storage.clearAuth().catch(() => {
-          console.error("[LeetCode GitHub Sync] Could not clear expired GitHub credentials.");
+          console.error("[GitPal] Could not clear expired GitHub credentials.");
         });
       }
       sendResponse(failure(serviceError));
