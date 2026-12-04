@@ -40,6 +40,17 @@ async function hash(content: string): Promise<string> {
 }
 
 describe("GitHub API client", () => {
+  it("calls the injected fetch implementation with the global receiver", async () => {
+    const fetchMock = vi.fn<typeof fetch>(function (this: unknown) {
+      expect(this).toBe(globalThis);
+      return Promise.resolve(jsonResponse({ login: "octocat" }));
+    });
+
+    await new GitHubClient(fetchMock).getUser("token");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("requests a device code with only the requested scope and validates its response", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
       device_code: "device-secret",
@@ -55,6 +66,7 @@ describe("GitHub API client", () => {
     const body = new URLSearchParams(String(request?.[1]?.body));
 
     expect(authorization.user_code).toBe("ABCD-EFGH");
+    expect(String(request?.[0])).toBe("https://github.com/login/device/code");
     expect(body.get("client_id")).toBe("public-client-id");
     expect(body.get("scope")).toBe("public_repo");
     expect(body.has("client_secret")).toBe(false);
@@ -71,13 +83,36 @@ describe("GitHub API client", () => {
   });
 
   it("distinguishes pending and cancelled device authorization", async () => {
-    const pendingClient = new GitHubClient(async () => jsonResponse({ error: "authorization_pending" }));
+    const pendingFetch = vi.fn<typeof fetch>(async () => jsonResponse({ error: "authorization_pending" }));
+    const pendingClient = new GitHubClient(pendingFetch);
     await expect(pendingClient.pollDeviceAuthorization("client", "device"))
       .resolves.toEqual({ status: "pending" });
+    expect(String(pendingFetch.mock.calls[0]?.[0])).toBe("https://github.com/login/oauth/access_token");
 
     const cancelledClient = new GitHubClient(async () => jsonResponse({ error: "access_denied" }));
     await expect(cancelledClient.pollDeviceAuthorization("client", "device"))
       .rejects.toMatchObject({ code: "auth_cancelled" });
+  });
+
+  it("maps network, permission, and rate-limit errors to safe messages", async () => {
+    const networkClient = new GitHubClient(async () => {
+      throw new Error("transport details");
+    });
+    await expect(networkClient.request("/user", "token"))
+      .rejects.toMatchObject({ code: "network", message: "Could not reach GitHub. Check your connection and try again." });
+
+    const permissionClient = new GitHubClient(async () =>
+      jsonResponse({ message: "Resource not accessible by integration" }, 403));
+    await expect(permissionClient.request("/user", "token"))
+      .rejects.toMatchObject({ code: "permission_denied" });
+
+    const rateLimitClient = new GitHubClient(async () =>
+      new Response(JSON.stringify({ message: "API rate limit exceeded" }), {
+        status: 403,
+        headers: { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000" },
+      }));
+    await expect(rateLimitClient.request("/user", "token"))
+      .rejects.toMatchObject({ code: "rate_limited" });
   });
 });
 

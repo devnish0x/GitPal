@@ -6,7 +6,8 @@ import {
 } from "@/shared/githubTypes";
 
 const API_BASE = "https://api.github.com";
-const OAUTH_BASE = "https://github.com/login/oauth";
+const DEVICE_CODE_URL = "https://github.com/login/device/code";
+const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const API_VERSION = "2022-11-28";
 
 type JsonRecord = Record<string, unknown>;
@@ -65,7 +66,11 @@ function apiError(response: Response, body: unknown): GitHubServiceError {
 }
 
 export class GitHubClient {
-  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(fetchImpl: typeof fetch = globalThis.fetch) {
+    this.fetchImpl = fetchImpl.bind(globalThis);
+  }
 
   async request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
     let response: Response;
@@ -89,10 +94,10 @@ export class GitHubClient {
     return body as T;
   }
 
-  async requestOAuth(path: string, body: URLSearchParams): Promise<unknown> {
+  async requestOAuth(url: string, body: URLSearchParams): Promise<unknown> {
     let response: Response;
     try {
-      response = await this.fetchImpl(`${OAUTH_BASE}${path}`, {
+      response = await this.fetchImpl(url, {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -100,7 +105,8 @@ export class GitHubClient {
         },
         body,
       });
-    } catch {
+    } catch (error) {
+      console.error("[GitPal] GitHub authorization request failed:", error);
       throw new GitHubServiceError("network", "Could not reach GitHub authorization. Check your connection.");
     }
     const payload = await readJson(response);
@@ -152,7 +158,7 @@ export class GitHubClient {
     clientId: string,
     scopes: string[],
   ): Promise<GitHubDeviceAuthorization> {
-    const value = await this.requestOAuth("/device/code", new URLSearchParams({
+    const value = await this.requestOAuth(DEVICE_CODE_URL, new URLSearchParams({
       client_id: clientId,
       scope: scopes.join(" "),
     }));
@@ -179,7 +185,7 @@ export class GitHubClient {
   async pollDeviceAuthorization(clientId: string, deviceCode: string): Promise<
     { status: "pending" | "slow_down" | "complete"; accessToken?: string; scope?: string }
   > {
-    const value = await this.requestOAuth("/access_token", new URLSearchParams({
+    const value = await this.requestOAuth(ACCESS_TOKEN_URL, new URLSearchParams({
       client_id: clientId,
       device_code: deviceCode,
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
