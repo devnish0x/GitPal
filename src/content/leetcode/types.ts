@@ -1,3 +1,4 @@
+// Defines the metadata and submission types shared by LeetCode detection and synchronization.
 export type SupportedLanguage = "Python" | "Python3";
 
 export interface ProblemMetadata {

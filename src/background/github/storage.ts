@@ -104,11 +104,17 @@ export class GitHubStorage {
     });
   }
 
-  async getPendingSubmission(): Promise<GitHubSubmission | null> {
+  async getPendingSubmission(id?: string): Promise<GitHubSubmission | null> {
     const result = await this.local.get(SUBMISSION_KEY);
     const value: unknown = result[SUBMISSION_KEY];
-    if (Array.isArray(value)) return value.find(isSubmission) ?? null;
-    return isSubmission(value) ? value : null;
+    const submissions = Array.isArray(value)
+      ? value.filter(isSubmission)
+      : isSubmission(value)
+        ? [value]
+        : [];
+    return id === undefined
+      ? submissions[0] ?? null
+      : submissions.find((submission) => submission.id === id) ?? null;
   }
 
   async removePendingSubmission(id: string): Promise<void> {

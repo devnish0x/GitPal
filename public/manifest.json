@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GitPal",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Upload accepted LeetCode Python solutions to your GitHub repository, with your consent.",
   "minimum_chrome_version": "114",
   "icons": {
@@ -22,6 +22,12 @@
     "type": "module"
   },
   "content_scripts": [
+    {
+      "matches": ["https://leetcode.com/problems/*"],
+      "js": ["monacoBridge.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": ["https://leetcode.com/problems/*"],
       "js": ["content.js"],

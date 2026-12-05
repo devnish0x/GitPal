@@ -1,5 +1,34 @@
+// Extracts problem details, the selected Python language, and editor source for a submission.
 import { LEETCODE_SELECTORS } from "./selectors";
 import type { ProblemMetadata, SubmissionSnapshot, SupportedLanguage } from "./types";
+
+let latestMonacoCode: string | null = null;
+let monacoMessageWindow: Window | null = null;
+let monacoMessageListener: ((event: MessageEvent) => void) | null = null;
+
+export function startMonacoCodeListener(view: Window): void {
+  if (monacoMessageListener) return;
+
+  monacoMessageWindow = view;
+  monacoMessageListener = (event) => {
+    const data: unknown = event.data;
+    if (event.source !== view || typeof data !== "object" || data === null) return;
+    if (!("type" in data) || data.type !== "LC_GH_CODE") return;
+    if (!("code" in data) || typeof data.code !== "string") return;
+    latestMonacoCode = data.code;
+  };
+  view.addEventListener("message", monacoMessageListener);
+  view.postMessage({ type: "LC_GH_CODE_REQUEST" }, "*");
+}
+
+export function stopMonacoCodeListener(): void {
+  if (monacoMessageWindow && monacoMessageListener) {
+    monacoMessageWindow.removeEventListener("message", monacoMessageListener);
+  }
+  monacoMessageWindow = null;
+  monacoMessageListener = null;
+  latestMonacoCode = null;
+}
 
 export function normalizeSlug(pathname: string): string | null {
   const match = /^\/problems\/([^/]+)(?:\/|$)/.exec(pathname);
@@ -23,7 +52,7 @@ export function getProblemMetadata(
   return {
     title: title || slug,
     slug,
-    url: location.href,
+    url: new URL(`/problems/${encodeURIComponent(slug)}/`, location.href).href,
   };
 }
 
@@ -45,10 +74,22 @@ export function extractLanguage(document: Document): SupportedLanguage | null {
       if (normalized === "python" || normalized.includes("python")) return "Python";
     }
   }
+
+  for (const button of document.querySelectorAll("button")) {
+    const normalized = button.textContent?.replace(/\s+/g, "").trim().toLowerCase();
+    if (normalized === "python3") return "Python3";
+    if (normalized === "python") return "Python";
+  }
+
+  console.warn("[LC→GH] Python language not found; first buttons:", Array.from(
+    document.querySelectorAll("button"),
+  ).slice(0, 5).map((button) => button.textContent?.replace(/\s+/g, " ").trim() ?? ""));
   return null;
 }
 
 export function extractSourceCode(document: Document): string | null {
+  if (latestMonacoCode !== null) return latestMonacoCode;
+
   for (const selector of LEETCODE_SELECTORS.editor) {
     const element = document.querySelector(selector);
     if (!element) continue;

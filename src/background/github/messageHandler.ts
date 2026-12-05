@@ -21,6 +21,7 @@ const uploadsInProgress = new Map<string, Promise<GitHubMessageResponse>>();
 export function registerGitHubMessageHandler(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!isGitHubRequest(message)) return;
+    console.log("[GitPal] message received", message.type);
     if (
       message.type === "submission:accepted"
       && !sender.url?.startsWith("https://leetcode.com/problems/")
@@ -179,7 +180,7 @@ async function performUpload(submissionId: string): Promise<GitHubMessageRespons
   }
   const [authValue, submission, settings, repositories] = await Promise.all([
     storage.getAuth(),
-    storage.getPendingSubmission(),
+    storage.getPendingSubmission(submissionId),
     storage.getSettings(),
     storage.getRepositories(),
   ]);

@@ -56,6 +56,68 @@ describe("LeetCode submission detection", () => {
     expect(snapshot?.problem.url).toBe("https://leetcode.com/problems/two-sum/");
   });
 
+  it("uses the canonical problem URL when captured from a section with query parameters", () => {
+    const dom = new JSDOM(`<!doctype html><html><body>
+      <h1 data-testid="title">Two Sum</h1>
+      <button data-cy="lang-select">Python3</button>
+      <textarea class="inputarea">class Solution: pass</textarea>
+    </body></html>`, {
+      url: "https://leetcode.com/problems/two-sum/description/?envType=study-plan&id=1",
+    });
+
+    expect(getProblemMetadata(dom.window.document, dom.window.location as unknown as Location)?.url)
+      .toBe("https://leetcode.com/problems/two-sum/");
+  });
+
+  it("captures submissions with the current LeetCode language and title selectors", () => {
+    const dom = createLeetCodeDom();
+    dom.window.document.querySelector('[data-cy="lang-select"]')?.remove();
+    const langButton = dom.window.document.createElement("button");
+    langButton.setAttribute("data-e2e-locator", "lang-selector-button");
+    langButton.textContent = "Python3";
+    dom.window.document.body.append(langButton);
+    dom.window.document.querySelector("h1")!.setAttribute("data-e2e-locator", "question-title");
+
+    const snapshot = captureSubmission(
+      dom.window.document,
+      dom.window.location as unknown as Location,
+      1234,
+    );
+
+    expect(extractLanguage(dom.window.document)).toBe("Python3");
+    expect(snapshot?.problem.title).toBe("Two Sum");
+    expect(snapshot?.sourceCode).toContain("def twoSum");
+  });
+
+  it("falls back to an exact Python language button match", () => {
+    const dom = createLeetCodeDom();
+    dom.window.document.querySelector('[data-cy="lang-select"]')?.remove();
+    const pythonButton = dom.window.document.createElement("button");
+    pythonButton.textContent = " Python ";
+    dom.window.document.body.append(pythonButton);
+
+    expect(extractLanguage(dom.window.document)).toBe("Python");
+  });
+
+  it("uses Monaco bridge code and clears its listener and cached code on stop", () => {
+    const dom = createLeetCodeDom();
+    const observer = new SubmissionObserver({
+      document: dom.window.document,
+      location: dom.window.location as unknown as Location,
+      onAccepted: vi.fn(),
+    });
+
+    observer.start();
+    dom.window.dispatchEvent(new dom.window.MessageEvent("message", {
+      data: { type: "LC_GH_CODE", code: "complete model source" },
+      source: dom.window as unknown as MessageEventSource,
+    }));
+
+    expect(extractSourceCode(dom.window.document)).toBe("complete model source");
+    observer.stop();
+    expect(extractSourceCode(dom.window.document)).toContain("def twoSum");
+  });
+
   it("ignores wrong answers and other unsuccessful statuses", () => {
     expect(parseSubmissionStatus("Wrong Answer")).toBe("Wrong Answer");
     expect(parseSubmissionStatus("Time Limit Exceeded")).toBe("Time Limit Exceeded");
@@ -163,6 +225,74 @@ describe("LeetCode submission detection", () => {
     dom.window.document.querySelector("body")!.setAttribute("data-spa-change", "1");
 
     expect(accepted).not.toHaveBeenCalled();
+    observer.stop();
+  });
+
+  it("restores original history methods when stopped", () => {
+    const dom = createLeetCodeDom();
+    const history = dom.window.history;
+    const originalPushState = history.pushState;
+    const originalReplaceState = history.replaceState;
+    const observer = new SubmissionObserver({
+      document: dom.window.document,
+      location: dom.window.location as unknown as Location,
+      onAccepted: vi.fn(),
+    });
+
+    observer.start();
+    observer.stop();
+
+    expect(history.pushState).toBe(originalPushState);
+    expect(history.replaceState).toBe(originalReplaceState);
+  });
+
+  it("keeps a pending submission when the URL changes within the same problem", async () => {
+    const dom = createLeetCodeDom('<div data-e2e-locator="submission-result"></div>');
+    const accepted = vi.fn();
+    const observer = new SubmissionObserver({
+      document: dom.window.document,
+      location: dom.window.location as unknown as Location,
+      onAccepted: accepted,
+    });
+
+    observer.start();
+    dom.window.document.querySelector('[data-e2e-locator="console-submit-button"]')!
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    dom.window.history.pushState({}, "", "/problems/two-sum/submissions/12345/");
+
+    const result = dom.window.document.querySelector('[data-e2e-locator="submission-result"]')!;
+    result.textContent = "Accepted";
+    await flushMutations();
+
+    expect(accepted).toHaveBeenCalledTimes(1);
+    observer.stop();
+  });
+
+  it("detects Ctrl+Enter and debounces repeated keyboard submissions", async () => {
+    const dom = createLeetCodeDom('<div data-e2e-locator="submission-result"></div>');
+    const accepted = vi.fn();
+    const observer = new SubmissionObserver({
+      document: dom.window.document,
+      location: dom.window.location as unknown as Location,
+      onAccepted: accepted,
+    });
+
+    observer.start();
+    const submitEvent = () => dom.window.document.dispatchEvent(
+      new dom.window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+    );
+    submitEvent();
+    submitEvent();
+
+    const result = dom.window.document.querySelector('[data-e2e-locator="submission-result"]')!;
+    result.textContent = "Accepted";
+    await flushMutations();
+    result.textContent = "Judging";
+    await flushMutations();
+    result.textContent = "Accepted";
+    await flushMutations();
+
+    expect(accepted).toHaveBeenCalledTimes(1);
     observer.stop();
   });
 

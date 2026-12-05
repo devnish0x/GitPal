@@ -1,4 +1,13 @@
-import { captureSubmission } from "./editor";
+// Detects LeetCode submissions, captures their source at click time, and reports judge results.
+import {
+  captureSubmission,
+  extractLanguage,
+  extractSourceCode,
+  getProblemMetadata,
+  normalizeSlug,
+  startMonacoCodeListener,
+  stopMonacoCodeListener,
+} from "./editor";
 import { LEETCODE_SELECTORS } from "./selectors";
 import type { SubmissionSnapshot, SubmissionStatus } from "./types";
 
@@ -24,8 +33,11 @@ export class SubmissionObserver {
   private readonly onIgnored: ((status: SubmissionStatus) => void) | undefined;
   private readonly mutationObserver: MutationObserver;
   private readonly submitListener: (event: Event) => void;
+  private readonly keydownListener: (event: KeyboardEvent) => void;
   private readonly popStateListener: () => void;
-  private cleanUrl = "";
+  private cleanSlug: string | null = null;
+  private lastKeyboardSubmitAt = 0;
+  private started = false;
   private stopped = false;
   private originalPushState: History["pushState"] | null = null;
   private originalReplaceState: History["replaceState"] | null = null;
@@ -35,22 +47,23 @@ export class SubmissionObserver {
     this.location = options.location;
     this.onAccepted = options.onAccepted;
     this.onIgnored = options.onIgnored;
-    this.cleanUrl = this.location.href;
+    this.cleanSlug = normalizeSlug(this.location.pathname);
 
     this.submitListener = (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (!matchesAnySubmitButton(target, this.document)) return;
+      console.log("[LC→GH] submit click detected");
+      this.beginPending();
+    };
 
-      this.pruneExpiredSubmissions();
-      const snapshot = captureSubmission(this.document, this.location);
-      if (snapshot && this.pending.length < MAX_PENDING_SUBMISSIONS) {
-        this.pending.push({
-          snapshot,
-          baselineResult: readResultFingerprint(this.document),
-          resultChanged: false,
-        });
-      }
+    this.keydownListener = (event) => {
+      if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
+
+      const now = Date.now();
+      if (now - this.lastKeyboardSubmitAt < 1000) return;
+      this.lastKeyboardSubmitAt = now;
+      this.beginPending();
     };
 
     this.popStateListener = () => this.handleNavigation();
@@ -69,6 +82,7 @@ export class SubmissionObserver {
         const status = parseSubmissionStatus(fingerprint);
         if (status === "Unknown") continue;
 
+        console.log("[LC→GH] status:", status);
         this.pending.shift();
         const next = this.pending[0];
         if (next) {
@@ -86,9 +100,13 @@ export class SubmissionObserver {
   }
 
   start(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.started) return;
+    this.started = true;
+    const view = this.document.defaultView;
+    if (view) startMonacoCodeListener(view);
     this.document.addEventListener("click", this.submitListener, true);
-    this.document.defaultView?.addEventListener("popstate", this.popStateListener);
+    this.document.addEventListener("keydown", this.keydownListener, true);
+    view?.addEventListener("popstate", this.popStateListener);
     this.installHistoryHooks();
     this.mutationObserver.observe(this.document.documentElement, {
       childList: true,
@@ -100,15 +118,39 @@ export class SubmissionObserver {
   stop(): void {
     this.stopped = true;
     this.pending.length = 0;
+    stopMonacoCodeListener();
     this.document.removeEventListener("click", this.submitListener, true);
+    this.document.removeEventListener("keydown", this.keydownListener, true);
     this.document.defaultView?.removeEventListener("popstate", this.popStateListener);
     this.restoreHistoryHooks();
     this.mutationObserver.disconnect();
   }
 
+  private beginPending(): void {
+    this.pruneExpiredSubmissions();
+    const snapshot = captureSubmission(this.document, this.location);
+    if (!snapshot) {
+      console.warn("[LC→GH] capture failed", {
+        problem: getProblemMetadata(this.document, this.location),
+        language: extractLanguage(this.document),
+        codeLength: extractSourceCode(this.document)?.length ?? 0,
+      });
+      return;
+    }
+    if (this.pending.length < MAX_PENDING_SUBMISSIONS) {
+      console.log("[LC→GH] submission captured", snapshot.problem.slug);
+      this.pending.push({
+        snapshot,
+        baselineResult: readResultFingerprint(this.document),
+        resultChanged: false,
+      });
+    }
+  }
+
   private handleNavigation(): void {
-    if (this.location.href === this.cleanUrl) return;
-    this.cleanUrl = this.location.href;
+    const slug = normalizeSlug(this.location.pathname);
+    if (slug === this.cleanSlug) return;
+    this.cleanSlug = slug;
     this.pending.length = 0;
   }
 
@@ -122,17 +164,19 @@ export class SubmissionObserver {
   private installHistoryHooks(): void {
     const view = this.document.defaultView;
     if (!view) return;
-    this.originalPushState = view.history.pushState.bind(view.history);
-    this.originalReplaceState = view.history.replaceState.bind(view.history);
+    this.originalPushState = view.history.pushState;
+    this.originalReplaceState = view.history.replaceState;
+    const originalPushState = this.originalPushState;
+    const originalReplaceState = this.originalReplaceState;
 
     view.history.pushState = ((...args: Parameters<History["pushState"]>) => {
-      const result = this.originalPushState?.(...args);
+      const result = originalPushState.apply(view.history, args);
       this.handleNavigation();
       return result;
     }) as History["pushState"];
 
     view.history.replaceState = ((...args: Parameters<History["replaceState"]>) => {
-      const result = this.originalReplaceState?.(...args);
+      const result = originalReplaceState.apply(view.history, args);
       this.handleNavigation();
       return result;
     }) as History["replaceState"];
@@ -181,7 +225,7 @@ function readResultFingerprint(document: Document): string {
   }
 
   const candidates = Array.from(document.querySelectorAll<HTMLElement>(
-    '[data-e2e-locator], [class*="status"], [class*="result"], [role="status"]',
+    '[data-e2e-locator*="submission"], [data-e2e-locator*="result"], [class*="status"], [class*="result"], [role="status"]',
   ));
   for (const element of candidates) {
     const text = element.textContent?.replace(/\s+/g, " ").trim() ?? "";

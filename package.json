@@ -1,13 +1,13 @@
 {
   "name": "gitpal",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite build --watch",
     "typecheck": "tsc --noEmit",
     "build:main": "vite build",
-    "build:content": "vite build --mode content",
+    "build:content": "vite build --mode content && vite build --mode monaco-bridge",
     "build": "npm run typecheck && npm run build:main && npm run build:content",
     "test": "vitest run",
     "test:watch": "vitest"
