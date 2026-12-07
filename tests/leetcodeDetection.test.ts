@@ -4,6 +4,7 @@ import {
   captureSubmission,
   extractLanguage,
   extractSourceCode,
+  extractSubmissionPerformance,
   getProblemMetadata,
   normalizeSlug,
 } from "@/content/leetcode/editor";
@@ -87,6 +88,95 @@ describe("LeetCode submission detection", () => {
     expect(extractLanguage(dom.window.document)).toBe("Python3");
     expect(snapshot?.problem.title).toBe("Two Sum");
     expect(snapshot?.sourceCode).toContain("def twoSum");
+  });
+
+  it("extracts runtime and memory shown by LeetCode", () => {
+    const dom = createLeetCodeDom(`
+      <div data-e2e-locator="submission-result">
+        <span>Accepted</span>
+        <span>Runtime: 45 ms</span>
+        <span>Memory: 16.2 MB</span>
+      </div>
+    `);
+
+    expect(extractSubmissionPerformance(dom.window.document)).toEqual({
+      runtime: "45ms",
+      memory: "16.2MB",
+    });
+  });
+
+  it("extracts separated runtime and memory labels with fallback body text", () => {
+    const dom = createLeetCodeDom(`
+      <div data-e2e-locator="submission-result">
+        Accepted
+        <div>Runtime <strong>44 ms</strong></div>
+        <div>Beats 91.2%</div>
+        <div>Memory <strong>17.49 MB</strong></div>
+      </div>
+    `);
+
+    expect(extractSubmissionPerformance(dom.window.document)).toEqual({
+      runtime: "44ms",
+      memory: "17.49MB",
+    });
+  });
+
+  it("extracts time and space complexity labels from the submission result", () => {
+    const dom = createLeetCodeDom(`
+      <div data-e2e-locator="submission-result">
+        <span>Accepted</span>
+        <div>Time Complexity: <strong>O(n log n)</strong></div>
+        <div>Space Complexity: <strong>O(1)</strong></div>
+      </div>
+    `);
+
+    expect(extractSubmissionPerformance(dom.window.document)).toEqual({
+      timeComplexity: "O(n log n)",
+      spaceComplexity: "O(1)",
+    });
+  });
+
+  it("updates an accepted submission when performance metrics arrive after the result", async () => {
+    const dom = createLeetCodeDom('<div data-e2e-locator="submission-result"></div>');
+    const submit = dom.window.document.querySelector('[data-e2e-locator="console-submit-button"]')!;
+    const result = dom.window.document.querySelector('[data-e2e-locator="submission-result"]')!;
+    const accepted = vi.fn();
+    const updated = vi.fn();
+    const observer = new SubmissionObserver({
+      document: dom.window.document,
+      location: dom.window.location as unknown as Location,
+      onAccepted: accepted,
+      onAcceptedUpdate: updated,
+    });
+
+    observer.start();
+    submit.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    result.textContent = "Accepted";
+    await flushMutations();
+
+    result.textContent = "Accepted Runtime: 52 ms Memory: 18.4 MB";
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(accepted).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledWith(expect.objectContaining({
+      runtime: "52ms",
+      memory: "18.4MB",
+    }));
+
+    result.textContent = [
+      "Accepted",
+      "Runtime: 52 ms",
+      "Memory: 18.4 MB",
+      "Time Complexity: O(n)",
+      "Space Complexity: O(1)",
+    ].join(" ");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(updated).toHaveBeenCalledWith(expect.objectContaining({
+      timeComplexity: "O(n)",
+      spaceComplexity: "O(1)",
+    }));
+    observer.stop();
   });
 
   it("falls back to an exact Python language button match", () => {

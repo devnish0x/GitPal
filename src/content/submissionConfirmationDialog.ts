@@ -1,5 +1,7 @@
+import { MAX_SUBMISSION_COMMENTS_LENGTH } from "@/shared/githubTypes";
+
 export interface SubmissionConfirmationDialogActions {
-  onPush: () => void;
+  onPush: (comments: string) => void;
   onCancel: () => void;
 }
 
@@ -40,6 +42,19 @@ export function showSubmissionConfirmationDialog(
       font: 14px/1.45 system-ui, sans-serif;
     }
     .title { margin: 0 0 14px; font-size: 15px; font-weight: 650; }
+    .notes-label { display: block; margin: 0 0 6px; font-weight: 600; }
+    .notes {
+      display: block;
+      width: 100%;
+      min-height: 88px;
+      margin: 0 0 12px;
+      padding: 8px;
+      border: 1px solid #d1d5db;
+      border-radius: 7px;
+      color: #111827;
+      font: inherit;
+      resize: vertical;
+    }
     .status { min-height: 20px; margin: 0 0 12px; color: #4b5563; }
     .status.error { color: #b91c1c; }
     .actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -67,6 +82,17 @@ export function showSubmissionConfirmationDialog(
   title.id = "gitpal-dialog-title";
   title.textContent = "Push this solution to GitHub?";
 
+  const notesLabel = document.createElement("label");
+  notesLabel.className = "notes-label";
+  notesLabel.htmlFor = "gitpal-dialog-notes";
+  notesLabel.textContent = "Your notes (optional)";
+
+  const notes = document.createElement("textarea");
+  notes.className = "notes";
+  notes.id = "gitpal-dialog-notes";
+  notes.maxLength = MAX_SUBMISSION_COMMENTS_LENGTH;
+  notes.placeholder = "Add your approach or reminders...";
+
   const status = document.createElement("p");
   status.className = "status";
   status.setAttribute("role", "status");
@@ -82,18 +108,19 @@ export function showSubmissionConfirmationDialog(
   pushButton.textContent = "Push";
 
   buttons.append(cancelButton, pushButton);
-  card.append(title, status, buttons);
+  card.append(title, notesLabel, notes, status, buttons);
   shadow.append(style, card);
   document.documentElement.append(host);
 
   const close = () => host.remove();
   cancelButton.addEventListener("click", actions.onCancel);
-  pushButton.addEventListener("click", actions.onPush);
+  pushButton.addEventListener("click", () => actions.onPush(notes.value.trim()));
 
   return {
     setBusy: (busy) => {
       pushButton.disabled = busy;
       cancelButton.disabled = busy;
+      notes.disabled = busy;
     },
     setStatus: (message, isError = false) => {
       status.textContent = message;

@@ -9,6 +9,8 @@ Want to make it your own? Feel free to clone the project, change it, and build y
 - Detects Python/Python3 submissions and waits for an Accepted result.
 - Captures source at submit time, rather than reading the editor after judging.
 - Queues accepted submissions for review in the extension popup.
+- Adds optional user-authored notes to the generated README.
+- Retrieves the submitted runtime, memory usage, and time/space complexity from LeetCode when available and includes them in the README.
 - Uploads to `problems/<problem-slug>/solution.py` with a metadata README.
 - Updates extension-managed files using GitHub Contents API SHAs.
 - Refuses to overwrite unrelated or externally changed solution files.
@@ -100,10 +102,10 @@ The default authorization requests the `public_repo` scope, which allows syncing
 3. Select a writable repository and branch.
 4. On LeetCode, select Python/Python3 and submit a solution.
 5. After LeetCode reports Accepted, open the extension popup.
-6. Review the problem and repository, then choose **Upload**. **Cancel** discards that queued submission.
+6. Optionally add your own notes in the confirmation dialog, then choose **Push**. **Cancel** closes the dialog.
 7. Check `problems/<slug>/solution.py` and `problems/<slug>/README.md` in the selected repository.
 
-The README contains the problem title, LeetCode URL, language, upload date, and difficulty when available. The current content script does not yet extract difficulty, so it is omitted in normal captures.
+The README contains the problem title, LeetCode URL, language, upload date, difficulty when available, and the accepted submission's runtime, memory usage, and time/space complexity when LeetCode exposes those values. Runtime and memory are LeetCode submission performance data, not estimated Big-O complexity. Your optional notes appear in a **Notes** section; blank notes do not add the section. The current content script does not yet extract difficulty, so it is omitted in normal captures.
 
 ## Tests and development
 
@@ -131,6 +133,10 @@ For a manual end-to-end check, use a test repository and the locally built unpac
 - Select Python or Python3 and wait for judging to finish.
 - Open the popup after the Accepted result. The extension does not open the popup or send a notification automatically.
 - LeetCode may change its editor/result DOM; check the page console and report reproducible selector changes.
+
+### "Extension context invalidated" after reloading GitPal
+
+Reloading the extension invalidates its content scripts in tabs that were already open. Refresh the LeetCode tab to load the reloaded extension; restarting the computer is not necessary. If an upload dialog was open, submit again after refreshing.
 
 ### Repository is missing or upload is denied
 

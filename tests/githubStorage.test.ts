@@ -72,6 +72,19 @@ describe("GitHub extension storage", () => {
     expect(local.values.get("pendingSubmission")).toHaveLength(5);
   });
 
+  it("preserves optional complexity fields in pending submissions", async () => {
+    const storage = new GitHubStorage(createStorageArea().area, createStorageArea().area);
+    const value = {
+      ...submission("1"),
+      timeComplexity: "O(n log n)",
+      spaceComplexity: "O(1)",
+    };
+
+    await storage.savePendingSubmission(value);
+
+    expect(await storage.getPendingSubmission("1")).toEqual(value);
+  });
+
   it("reports disconnected GitHub authentication without revealing credentials", () => {
     expect(() => requireAuth(null)).toThrowError(
       expect.objectContaining({ code: "not_connected" }),

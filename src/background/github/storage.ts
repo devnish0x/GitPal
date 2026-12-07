@@ -4,6 +4,7 @@ import {
   type GitHubDeviceAuthorization,
   type GitHubRepository,
   type GitHubSubmission,
+  MAX_SUBMISSION_COMMENTS_LENGTH,
 } from "@/shared/githubTypes";
 
 const AUTH_KEY = "githubAuth";
@@ -218,7 +219,27 @@ function isSubmission(value: unknown): value is GitHubSubmission {
     && typeof value.url === "string"
     && (value.language === "Python" || value.language === "Python3")
     && typeof value.sourceCode === "string"
-    && typeof value.submittedAt === "number";
+    && typeof value.submittedAt === "number"
+    && (
+      value.comments === undefined
+      || (typeof value.comments === "string" && value.comments.length <= MAX_SUBMISSION_COMMENTS_LENGTH)
+    )
+    && (
+      value.runtime === undefined
+      || (typeof value.runtime === "string" && value.runtime.length <= 100)
+    )
+    && (
+      value.memory === undefined
+      || (typeof value.memory === "string" && value.memory.length <= 100)
+    )
+    && (
+      value.timeComplexity === undefined
+      || (typeof value.timeComplexity === "string" && value.timeComplexity.length <= 100)
+    )
+    && (
+      value.spaceComplexity === undefined
+      || (typeof value.spaceComplexity === "string" && value.spaceComplexity.length <= 100)
+    );
 }
 
 export function requireAuth(auth: GitHubAuth | null): GitHubAuth {

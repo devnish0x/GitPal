@@ -9,12 +9,15 @@ const observer = new SubmissionObserver({
   document,
   location,
   onAccepted: handleAcceptedSubmission,
+  onAcceptedUpdate: handleAcceptedSubmissionUpdate,
   onIgnored: (status) => {
     console.debug("[GitPal] Ignored submission result:", status);
   },
 });
 
 observer.start();
+
+const acceptedSubmissions = new Map<string, SubmissionSnapshot>();
 
 function handleAcceptedSubmission(submission: SubmissionSnapshot): void {
   try {
@@ -25,20 +28,36 @@ function handleAcceptedSubmission(submission: SubmissionSnapshot): void {
       submissionId: submission.submissionId,
     });
 
+    const existing = acceptedSubmissions.get(submission.submissionId);
+    if (existing) {
+      Object.assign(existing, submission);
+      return;
+    }
+    acceptedSubmissions.set(submission.submissionId, submission);
+
     let dialog: SubmissionConfirmationDialogHandle;
     dialog = showSubmissionConfirmationDialog(document, {
-      onPush: () => {
-        void pushSubmission(submission, dialog);
+      onPush: (comments) => {
+        void pushSubmission(submission, comments, dialog);
       },
-      onCancel: () => dialog.close(),
+      onCancel: () => {
+        acceptedSubmissions.delete(submission.submissionId);
+        dialog.close();
+      },
     });
   } catch (error) {
     console.error("[GitPal] Could not handle accepted submission:", error);
   }
 }
 
+function handleAcceptedSubmissionUpdate(submission: SubmissionSnapshot): void {
+  const existing = acceptedSubmissions.get(submission.submissionId);
+  if (existing) Object.assign(existing, submission);
+}
+
 async function pushSubmission(
   submission: SubmissionSnapshot,
+  comments: string,
   dialog: SubmissionConfirmationDialogHandle,
 ): Promise<void> {
   dialog.setBusy(true);
@@ -55,6 +74,11 @@ async function pushSubmission(
         sourceCode: submission.sourceCode,
         difficulty: null,
         submittedAt: submission.submittedAt,
+        ...(comments ? { comments } : {}),
+        ...(submission.runtime ? { runtime: submission.runtime } : {}),
+        ...(submission.memory ? { memory: submission.memory } : {}),
+        ...(submission.timeComplexity ? { timeComplexity: submission.timeComplexity } : {}),
+        ...(submission.spaceComplexity ? { spaceComplexity: submission.spaceComplexity } : {}),
       },
     });
     if (!queued.ok) throw new Error(queued.error.message);
@@ -67,6 +91,7 @@ async function pushSubmission(
     if (!uploaded.ok) throw new Error(uploaded.error.message);
     if (uploaded.data.status !== "uploaded") throw new Error("GitHub did not confirm the upload.");
 
+    acceptedSubmissions.delete(submission.submissionId);
     dialog.finish("Solution pushed to GitHub.");
   } catch (error) {
     console.error("[GitPal] Could not upload accepted submission:", error);
@@ -83,7 +108,7 @@ function sendMessage(message: GitHubRequest): Promise<GitHubMessageResponse> {
         const runtimeError = chrome.runtime.lastError;
         if (runtimeError) {
           console.error("[GitPal] chrome.runtime.lastError:", runtimeError.message);
-          reject(new Error(runtimeError.message));
+          reject(toUserFacingRuntimeError(runtimeError.message));
           return;
         }
         if (!response) {
@@ -96,8 +121,18 @@ function sendMessage(message: GitHubRequest): Promise<GitHubMessageResponse> {
       const runtimeError = chrome.runtime.lastError;
       if (runtimeError) {
         console.error("[GitPal] chrome.runtime.lastError:", runtimeError.message);
+        reject(toUserFacingRuntimeError(runtimeError.message));
+        return;
       }
-      reject(error);
+      reject(toUserFacingRuntimeError(error));
     }
   });
+}
+
+function toUserFacingRuntimeError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/extension context invalidated/i.test(message)) {
+    return new Error("GitPal was reloaded. Refresh this LeetCode tab, then try again.");
+  }
+  return error instanceof Error ? error : new Error(message);
 }

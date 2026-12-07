@@ -1,5 +1,6 @@
 import {
   GitHubServiceError,
+  MAX_SUBMISSION_COMMENTS_LENGTH,
   type GitHubRepository,
   type GitHubSubmission,
 } from "@/shared/githubTypes";
@@ -46,6 +47,26 @@ export function validateSubmission(submission: GitHubSubmission): void {
     || submission.sourceCode.trim().length === 0
     || submission.sourceCode.length > 500_000
     || !Number.isFinite(submission.submittedAt)
+    || (
+      submission.comments !== undefined
+      && (typeof submission.comments !== "string" || submission.comments.length > MAX_SUBMISSION_COMMENTS_LENGTH)
+    )
+    || (
+      submission.runtime !== undefined
+      && (typeof submission.runtime !== "string" || submission.runtime.length > 100)
+    )
+    || (
+      submission.memory !== undefined
+      && (typeof submission.memory !== "string" || submission.memory.length > 100)
+    )
+    || (
+      submission.timeComplexity !== undefined
+      && (typeof submission.timeComplexity !== "string" || submission.timeComplexity.length > 100)
+    )
+    || (
+      submission.spaceComplexity !== undefined
+      && (typeof submission.spaceComplexity !== "string" || submission.spaceComplexity.length > 100)
+    )
   ) {
     throw new GitHubServiceError("invalid_input", "Submission details are invalid or incomplete.");
   }
@@ -148,6 +169,8 @@ export class SyncService {
         );
       }
     }
+
+    console.log("upload submission", submission);
 
     const baseHash = inProgressHash === nextHash
       ? inProgressBaseHash!
@@ -256,6 +279,12 @@ export class SyncService {
     inProgress: boolean,
   ): string {
     const difficulty = submission.difficulty ? `\n- **Difficulty:** ${submission.difficulty}` : "";
+    const comments = submission.comments
+      ?.trim()
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n/g, "  \n");
+    const timeComplexity = submission.timeComplexity?.trim().replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
+    const spaceComplexity = submission.spaceComplexity?.trim().replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
     return [
       MANAGED_MARKER,
       ...(inProgress
@@ -267,6 +296,25 @@ export class SyncService {
       `- **Language:** ${submission.language}${difficulty}`,
       `- **Uploaded:** ${date.toISOString().slice(0, 10)}`,
       "",
+      ...(submission.runtime || submission.memory
+        ? [
+            "## LeetCode Submission Performance",
+            "",
+            ...(submission.runtime ? [`- **Runtime:** ${submission.runtime}`] : []),
+            ...(submission.memory ? [`- **Memory:** ${submission.memory}`] : []),
+            "",
+          ]
+        : []),
+      ...(timeComplexity || spaceComplexity
+        ? [
+            "## Complexity",
+            "",
+            ...(timeComplexity ? [`- **Time:** ${timeComplexity}`] : []),
+            ...(spaceComplexity ? [`- **Space:** ${spaceComplexity}`] : []),
+            "",
+          ]
+        : []),
+      ...(comments ? ["## Notes", "", comments, ""] : []),
       "Solution: [solution.py](./solution.py)",
       "",
     ].join("\n");

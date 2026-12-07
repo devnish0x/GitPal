@@ -3,6 +3,7 @@ import {
   captureSubmission,
   extractLanguage,
   extractSourceCode,
+  extractSubmissionPerformance,
   getProblemMetadata,
   normalizeSlug,
   startMonacoCodeListener,
@@ -18,6 +19,7 @@ export interface SubmissionObserverOptions {
   document: Document;
   location: Location;
   onAccepted: (submission: SubmissionSnapshot) => void;
+  onAcceptedUpdate?: (submission: SubmissionSnapshot) => void;
   onIgnored?: (status: SubmissionStatus) => void;
 }
 
@@ -30,6 +32,7 @@ export class SubmissionObserver {
   private readonly document: Document;
   private readonly location: Location;
   private readonly onAccepted: (submission: SubmissionSnapshot) => void;
+  private readonly onAcceptedUpdate: ((submission: SubmissionSnapshot) => void) | undefined;
   private readonly onIgnored: ((status: SubmissionStatus) => void) | undefined;
   private readonly mutationObserver: MutationObserver;
   private readonly submitListener: (event: Event) => void;
@@ -39,6 +42,7 @@ export class SubmissionObserver {
   private lastKeyboardSubmitAt = 0;
   private started = false;
   private stopped = false;
+  private readonly performanceTimers = new Set<number>();
   private originalPushState: History["pushState"] | null = null;
   private originalReplaceState: History["replaceState"] | null = null;
 
@@ -46,6 +50,7 @@ export class SubmissionObserver {
     this.document = options.document;
     this.location = options.location;
     this.onAccepted = options.onAccepted;
+    this.onAcceptedUpdate = options.onAcceptedUpdate;
     this.onIgnored = options.onIgnored;
     this.cleanSlug = normalizeSlug(this.location.pathname);
 
@@ -90,7 +95,16 @@ export class SubmissionObserver {
           next.resultChanged = false;
         }
         if (status === "Accepted") {
-          this.onAccepted(pending.snapshot);
+          const performance = extractSubmissionPerformance(this.document);
+          const acceptedSubmission: SubmissionSnapshot = {
+            ...pending.snapshot,
+            ...(performance.runtime ? { runtime: performance.runtime } : {}),
+            ...(performance.memory ? { memory: performance.memory } : {}),
+            ...(performance.timeComplexity ? { timeComplexity: performance.timeComplexity } : {}),
+            ...(performance.spaceComplexity ? { spaceComplexity: performance.spaceComplexity } : {}),
+          };
+          this.onAccepted(acceptedSubmission);
+          this.pollSubmissionPerformance(acceptedSubmission);
         } else {
           this.onIgnored?.(status);
         }
@@ -118,12 +132,60 @@ export class SubmissionObserver {
   stop(): void {
     this.stopped = true;
     this.pending.length = 0;
+    this.clearPerformanceTimers();
     stopMonacoCodeListener();
     this.document.removeEventListener("click", this.submitListener, true);
     this.document.removeEventListener("keydown", this.keydownListener, true);
     this.document.defaultView?.removeEventListener("popstate", this.popStateListener);
     this.restoreHistoryHooks();
     this.mutationObserver.disconnect();
+  }
+
+  private clearPerformanceTimers(): void {
+    const view = this.document.defaultView;
+    for (const timer of this.performanceTimers) view?.clearTimeout(timer);
+    this.performanceTimers.clear();
+  }
+
+  private pollSubmissionPerformance(submission: SubmissionSnapshot): void {
+    if (!this.onAcceptedUpdate) return;
+    const delays = [250, 750, 1500, 3000, 5000];
+    let lastRuntime = submission.runtime;
+    let lastMemory = submission.memory;
+    let lastTimeComplexity = submission.timeComplexity;
+    let lastSpaceComplexity = submission.spaceComplexity;
+
+    for (const delay of delays) {
+      const view = this.document.defaultView;
+      if (!view) return;
+      const timer = view.setTimeout(() => {
+        this.performanceTimers.delete(timer);
+        if (this.stopped) return;
+        const performance = extractSubmissionPerformance(this.document);
+        const nextRuntime = performance.runtime ?? lastRuntime;
+        const nextMemory = performance.memory ?? lastMemory;
+        const nextTimeComplexity = performance.timeComplexity ?? lastTimeComplexity;
+        const nextSpaceComplexity = performance.spaceComplexity ?? lastSpaceComplexity;
+        if (
+          nextRuntime === lastRuntime
+          && nextMemory === lastMemory
+          && nextTimeComplexity === lastTimeComplexity
+          && nextSpaceComplexity === lastSpaceComplexity
+        ) return;
+        lastRuntime = nextRuntime;
+        lastMemory = nextMemory;
+        lastTimeComplexity = nextTimeComplexity;
+        lastSpaceComplexity = nextSpaceComplexity;
+        this.onAcceptedUpdate?.({
+          ...submission,
+          ...(nextRuntime ? { runtime: nextRuntime } : {}),
+          ...(nextMemory ? { memory: nextMemory } : {}),
+          ...(nextTimeComplexity ? { timeComplexity: nextTimeComplexity } : {}),
+          ...(nextSpaceComplexity ? { spaceComplexity: nextSpaceComplexity } : {}),
+        });
+      }, delay);
+      this.performanceTimers.add(timer);
+    }
   }
 
   private beginPending(): void {

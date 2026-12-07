@@ -1,5 +1,6 @@
 import {
   GitHubServiceError,
+  MAX_SUBMISSION_COMMENTS_LENGTH,
   type GitHubRepository,
   type GitHubSubmission,
 } from "@/shared/githubTypes";
@@ -220,6 +221,26 @@ function validateIncomingSubmission(submission: GitHubSubmission): void {
     || !Number.isFinite(submission.submittedAt)
     || (submission.language !== "Python" && submission.language !== "Python3")
     || (submission.difficulty != null && !["Easy", "Medium", "Hard"].includes(submission.difficulty))
+    || (
+      submission.comments !== undefined
+      && (typeof submission.comments !== "string" || submission.comments.length > MAX_SUBMISSION_COMMENTS_LENGTH)
+    )
+    || (
+      submission.runtime !== undefined
+      && (typeof submission.runtime !== "string" || submission.runtime.length > 100)
+    )
+    || (
+      submission.memory !== undefined
+      && (typeof submission.memory !== "string" || submission.memory.length > 100)
+    )
+    || (
+      submission.timeComplexity !== undefined
+      && (typeof submission.timeComplexity !== "string" || submission.timeComplexity.length > 100)
+    )
+    || (
+      submission.spaceComplexity !== undefined
+      && (typeof submission.spaceComplexity !== "string" || submission.spaceComplexity.length > 100)
+    )
   ) {
     throw new GitHubServiceError("invalid_input", "Accepted submission data is invalid.");
   }

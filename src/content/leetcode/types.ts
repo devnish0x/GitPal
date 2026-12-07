@@ -13,6 +13,10 @@ export interface SubmissionSnapshot {
   sourceCode: string;
   submittedAt: number;
   submissionId: string;
+  runtime?: string;
+  memory?: string;
+  timeComplexity?: string;
+  spaceComplexity?: string;
 }
 
 export type SubmissionStatus =

@@ -5,7 +5,7 @@ import {
   type GitHubSubmission,
 } from "@/shared/githubTypes";
 import { GitHubClient } from "@/background/github/client";
-import { SyncService } from "@/background/github/syncService";
+import { SyncService, validateSubmission } from "@/background/github/syncService";
 
 const repository: GitHubRepository = {
   id: 1,
@@ -120,6 +120,14 @@ describe("GitHub synchronization", () => {
   it("creates managed solution and README files using staged Contents API updates", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     let writeCount = 0;
+    const submissionWithComments: GitHubSubmission = {
+      ...submission,
+      comments: "Try a hash map.\nCheck the target complement.",
+      runtime: "45ms",
+      memory: "16.2MB",
+      timeComplexity: " \nO(n log n)\n ",
+      spaceComplexity: "O(1)",
+    };
     const fetchMock: typeof fetch = async (input, init) => {
       const url = String(input);
       calls.push({ url, init: init ?? {} });
@@ -133,19 +141,95 @@ describe("GitHub synchronization", () => {
     };
     const service = new SyncService(new GitHubClient(fetchMock));
 
-    const result = await service.upload("token", repository, "main", submission, new Date("2026-12-04T00:00:00Z"));
+    const result = await service.upload(
+      "token",
+      repository,
+      "main",
+      submissionWithComments,
+      new Date("2026-12-04T00:00:00Z"),
+    );
     const writes = calls.filter((call) => call.init?.method === "PUT");
     const firstWrite = JSON.parse(String(writes[0]?.init?.body)) as { content: string; sha?: string };
     const solutionWrite = JSON.parse(String(writes[1]?.init?.body)) as { content: string; sha?: string };
-    const finalReadmeWrite = JSON.parse(String(writes[2]?.init?.body)) as { sha?: string };
+    const finalReadmeWrite = JSON.parse(String(writes[2]?.init?.body)) as { content: string; sha?: string };
 
     expect(result.solutionPath).toBe("problems/two-sum/solution.py");
     expect(writes[0]?.url).toContain("README.md");
     expect(writes[1]?.url).toContain("solution.py");
     expect(atob(firstWrite.content)).toContain("sync-in-progress-sha256");
+    expect(atob(firstWrite.content)).toContain("## LeetCode Submission Performance");
+    expect(atob(firstWrite.content)).toContain("- **Runtime:** 45ms");
+    expect(atob(firstWrite.content)).toContain("- **Memory:** 16.2MB");
+    expect(atob(firstWrite.content)).toContain("## Complexity\n\n- **Time:** O(n log n)\n- **Space:** O(1)");
+    expect(atob(firstWrite.content)).toContain("## Notes\n\nTry a hash map.  \nCheck the target complement.");
     expect(atob(solutionWrite.content)).toContain("class Solution:");
+    expect(atob(finalReadmeWrite.content)).toContain("## Notes\n\nTry a hash map.  \nCheck the target complement.");
     expect(finalReadmeWrite.sha).toBe("put-1");
     expect(result.commitUrl).toContain("github.com/octocat/solutions/commit");
+  });
+
+  it("omits an empty notes section from the generated README", async () => {
+    const readmes: string[] = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      if (init?.method !== "PUT") return jsonResponse({ message: "Not Found" }, 404);
+      if (String(input).endsWith("README.md")) {
+        const body = JSON.parse(String(init.body)) as { content: string };
+        const bytes = Uint8Array.from(atob(body.content), (character) => character.charCodeAt(0));
+        readmes.push(new TextDecoder().decode(bytes));
+      }
+      return jsonResponse({ content: { sha: `write-${readmes.length}` } });
+    };
+    const service = new SyncService(new GitHubClient(fetchMock));
+
+    await service.upload("token", repository, "main", { ...submission, comments: " \n\t " });
+
+    expect(readmes).toHaveLength(2);
+    expect(readmes.every((readme) => !readme.includes("## Notes"))).toBe(true);
+  });
+
+  it("renders a single complexity value and omits the section when neither is set", async () => {
+    const renderReadme = async (value: GitHubSubmission): Promise<string> => {
+      let readme = "";
+      const fetchMock: typeof fetch = async (input, init) => {
+        if (init?.method !== "PUT") return jsonResponse({ message: "Not Found" }, 404);
+        if (String(input).endsWith("README.md")) {
+          const body = JSON.parse(String(init.body)) as { content: string };
+          readme = atob(body.content);
+        }
+        return jsonResponse({ content: { sha: "write" } });
+      };
+      await new SyncService(new GitHubClient(fetchMock)).upload("token", repository, "main", value);
+      return readme;
+    };
+
+    const timeOnlyReadme = await renderReadme({
+      ...submission,
+      timeComplexity: "  O(n)\n",
+    });
+    expect(timeOnlyReadme).toContain("## Complexity\n\n- **Time:** O(n)");
+    expect(timeOnlyReadme).not.toContain("- **Space:**");
+
+    const noComplexityReadme = await renderReadme(submission);
+    expect(noComplexityReadme).not.toContain("## Complexity");
+  });
+
+  it("accepts optional complexity values and rejects values longer than 100 characters", () => {
+    expect(() => validateSubmission({
+      ...submission,
+      timeComplexity: "O(n)",
+      spaceComplexity: "O(1)",
+    })).not.toThrow();
+    expect(() => validateSubmission({ ...submission, timeComplexity: "O(n)" })).not.toThrow();
+    expect(() => validateSubmission(submission)).not.toThrow();
+
+    expect(() => validateSubmission({
+      ...submission,
+      timeComplexity: "x".repeat(101),
+    })).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    expect(() => validateSubmission({
+      ...submission,
+      spaceComplexity: "x".repeat(101),
+    })).toThrowError(expect.objectContaining({ code: "invalid_input" }));
   });
 
   it("updates managed files with the existing GitHub SHAs", async () => {

@@ -115,6 +115,37 @@ export function extractSourceCode(document: Document): string | null {
   return rendered?.trim() ? rendered : null;
 }
 
+export function extractSubmissionPerformance(document: Document): {
+  runtime?: string;
+  memory?: string;
+  timeComplexity?: string;
+  spaceComplexity?: string;
+} {
+  const parts = Array.from(document.querySelectorAll<HTMLElement>(
+    '[data-e2e-locator*="submission"], [data-e2e-locator*="result"], [class*="result"], [role="status"]',
+  ))
+    .map((element) => element.textContent?.replace(/\s+/g, " ").trim() ?? "")
+    .filter(Boolean);
+  const bodyText = document.body?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  const text = [parts.join("\n"), bodyText].filter(Boolean).join("\n");
+
+  const runtimeMatch = /\bRuntime\b[\s:*_-]*([0-9]+(?:\.[0-9]+)?\s*(?:ms|s)\b)/i.exec(text);
+  const memoryMatch = /\bMemory\b[\s:*_-]*([0-9]+(?:\.[0-9]+)?\s*(?:MB|KB|GB)\b)/i.exec(text);
+  const timeComplexityMatch = /\bTime\s+Complexity\b\s*[:：]?\s*(O\s*\([^)]{1,100}\))/i.exec(text);
+  const spaceComplexityMatch = /\bSpace\s+Complexity\b\s*[:：]?\s*(O\s*\([^)]{1,100}\))/i.exec(text);
+  const runtime = runtimeMatch?.[1]?.replace(/\s+/g, "");
+  const memory = memoryMatch?.[1]?.replace(/\s+/g, "");
+  const timeComplexity = timeComplexityMatch?.[1]?.replace(/\s+/g, " ").replace(/^O\s+\(/i, "O(").trim();
+  const spaceComplexity = spaceComplexityMatch?.[1]?.replace(/\s+/g, " ").replace(/^O\s+\(/i, "O(").trim();
+
+  return {
+    ...(runtime ? { runtime } : {}),
+    ...(memory ? { memory } : {}),
+    ...(timeComplexity ? { timeComplexity } : {}),
+    ...(spaceComplexity ? { spaceComplexity } : {}),
+  };
+}
+
 export function captureSubmission(
   document: Document,
   location: Pick<Location, "pathname" | "href">,

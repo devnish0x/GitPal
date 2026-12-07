@@ -1,5 +1,7 @@
 import type { Difficulty } from "./uiTypes";
 
+export const MAX_SUBMISSION_COMMENTS_LENGTH = 5000;
+
 export interface GitHubUser {
   login: string;
 }
@@ -38,6 +40,11 @@ export interface GitHubSubmission {
   sourceCode: string;
   difficulty: Difficulty | null;
   submittedAt: number;
+  comments?: string;
+  runtime?: string;
+  memory?: string;
+  timeComplexity?: string;
+  spaceComplexity?: string;
 }
 
 export type GitHubErrorCode =

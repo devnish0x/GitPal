@@ -18,9 +18,11 @@ describe("submission confirmation dialog", () => {
     expect(shadow.textContent).toContain("Push this solution to GitHub?");
     expect(buttons.map((button) => button.textContent)).toEqual(["Cancel", "Push"]);
 
+    const notes = shadow.querySelector("textarea")!;
+    notes.value = "  My approach\nRemember this  ";
     buttons[1]!.click();
     buttons[0]!.click();
-    expect(onPush).toHaveBeenCalledOnce();
+    expect(onPush).toHaveBeenCalledWith("My approach\nRemember this");
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
